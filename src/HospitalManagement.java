@@ -1,138 +1,115 @@
 package src;
 
-
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Date;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.Scanner;
 
 public class HospitalManagement {
     public static void main(String[] args) {
-        Scanner scanner = new Scanner(System.in);
-        Connection connection = DBConnection.getConnection();
-
-        if (connection == null) {
-            System.out.println("Database connection failed. Exiting...");
-            return;
-        }
-
-        while (true) {
-            System.out.println("\nHospital Management System");
-            System.out.println("1. Add Patient");
-            System.out.println("2. View Patients");
-            System.out.println("3. Add Doctor");
-            System.out.println("4. View Doctors");
-            System.out.println("5. Exit");
-            System.out.print("Choose an option: ");
-            int choice = scanner.nextInt();
-
-            switch (choice) {
-                case 1:
-                    addPatient(connection, scanner);
-                    break;
-                case 2:
-                    viewPatients(connection);
-                    break;
-                case 3:
-                    addDoctor(connection, scanner);
-                    break;
-                case 4:
-                    viewDoctors(connection);
-                    break;
-                case 5:
-                    System.out.println("Exiting...");
-                    return;
-                default:
-                    System.out.println("Invalid choice! Try again.");
+        try (Scanner scanner = new Scanner(System.in);
+             Connection connection = DBConnection.getConnection()) {
+            if (connection == null) return;
+            while (true) {
+                System.out.println("\n1. Add patient  2. View patients  3. Add doctor  4. View doctors  5. Exit");
+                String choice = read(scanner, "Choose an option");
+                try {
+                    switch (choice) {
+                        case "1": addPatient(connection, scanner); break;
+                        case "2": viewPatients(connection); break;
+                        case "3": addDoctor(connection, scanner); break;
+                        case "4": viewDoctors(connection); break;
+                        case "5": return;
+                        default: System.out.println("Invalid choice.");
+                    }
+                } catch (IllegalArgumentException | DateTimeParseException e) {
+                    System.out.println("Invalid input. Check the requested format and try again.");
+                } catch (SQLException e) {
+                    System.out.println("Database operation failed. Check local configuration.");
+                }
             }
+        } catch (IllegalStateException | SQLException e) {
+            System.out.println("Database configuration or input is unavailable.");
         }
     }
 
-    private static void addPatient(Connection connection, Scanner scanner) {
-        try {
-            System.out.print("Enter name: ");
-            String name = scanner.next();
-            System.out.print("Enter age: ");
-            int age = scanner.nextInt();
-            System.out.print("Enter gender: ");
-            String gender = scanner.next();
-            System.out.print("Enter contact: ");
-            String contact = scanner.next();
-            System.out.print("Enter medical history: ");
-            String medicalHistory = scanner.next();
-            System.out.print("Enter admission date (YYYY-MM-DD): ");
-            String admissionDate = scanner.next();
-            System.out.print("Enter discharge date (YYYY-MM-DD): ");
-            String dischargeDate = scanner.next();
+    private static String read(Scanner scanner, String prompt) {
+        System.out.print(prompt + ": ");
+        if (!scanner.hasNextLine()) throw new IllegalStateException("Input ended");
+        String value = scanner.nextLine().trim();
+        if (value.isEmpty()) throw new IllegalArgumentException("Empty input");
+        return value;
+    }
 
-            String query = "INSERT INTO patients (name, age, gender, contact, medical_history, admission_date, discharge_date) VALUES (?, ?, ?, ?, ?, ?, ?)";
-            PreparedStatement stmt = connection.prepareStatement(query);
+    private static int nonnegative(Scanner scanner, String prompt) {
+        int value = Integer.parseInt(read(scanner, prompt));
+        if (value < 0) throw new IllegalArgumentException("Negative value");
+        return value;
+    }
+
+    private static void addPatient(Connection connection, Scanner scanner) throws SQLException {
+        String name = read(scanner, "Name");
+        int age = nonnegative(scanner, "Age");
+        if (age > 130) throw new IllegalArgumentException("Invalid age");
+        String gender = read(scanner, "Gender");
+        String contact = read(scanner, "Contact");
+        String history = read(scanner, "Medical history");
+        LocalDate admission = LocalDate.parse(read(scanner, "Admission date (YYYY-MM-DD)"));
+        LocalDate discharge = LocalDate.parse(read(scanner, "Discharge date (YYYY-MM-DD)"));
+        if (discharge.isBefore(admission)) throw new IllegalArgumentException("Invalid date order");
+        String sql = "INSERT INTO patients (name, age, gender, contact, medical_history, admission_date, discharge_date) VALUES (?, ?, ?, ?, ?, ?, ?)";
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
             stmt.setString(1, name);
             stmt.setInt(2, age);
             stmt.setString(3, gender);
             stmt.setString(4, contact);
-            stmt.setString(5, medicalHistory);
-            stmt.setString(6, admissionDate);
-            stmt.setString(7, dischargeDate);
+            stmt.setString(5, history);
+            stmt.setDate(6, Date.valueOf(admission));
+            stmt.setDate(7, Date.valueOf(discharge));
             stmt.executeUpdate();
-            System.out.println("Patient added successfully!");
-        } catch (Exception e) {
-            e.printStackTrace();
         }
+        System.out.println("Patient added.");
     }
 
-    private static void viewPatients(Connection connection) {
-        try {
-            String query = "SELECT * FROM patients";
-            PreparedStatement stmt = connection.prepareStatement(query);
-            ResultSet rs = stmt.executeQuery();
-
-            while (rs.next()) {
-                System.out.println("ID: " + rs.getInt("patient_id") + ", Name: " + rs.getString("name") +
-                                   ", Age: " + rs.getInt("age") + ", Gender: " + rs.getString("gender") +
-                                   ", Contact: " + rs.getString("contact"));
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-    }
-
-    private static void addDoctor(Connection connection, Scanner scanner) {
-        try {
-            System.out.print("Enter name: ");
-            String name = scanner.next();
-            System.out.print("Enter specialization: ");
-            String specialization = scanner.next();
-            System.out.print("Enter experience (in years): ");
-            int experience = scanner.nextInt();
-            System.out.print("Enter shift timing: ");
-            String shiftTiming = scanner.next();
-
-            String query = "INSERT INTO doctors (name, specialization, experience, shift_timing) VALUES (?, ?, ?, ?)";
-            PreparedStatement stmt = connection.prepareStatement(query);
+    private static void addDoctor(Connection connection, Scanner scanner) throws SQLException {
+        String name = read(scanner, "Name");
+        String specialization = read(scanner, "Specialization");
+        int experience = nonnegative(scanner, "Experience in years");
+        String shift = read(scanner, "Shift timing");
+        String sql = "INSERT INTO doctors (name, specialization, experience, shift_timing) VALUES (?, ?, ?, ?)";
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
             stmt.setString(1, name);
             stmt.setString(2, specialization);
             stmt.setInt(3, experience);
-            stmt.setString(4, shiftTiming);
+            stmt.setString(4, shift);
             stmt.executeUpdate();
-            System.out.println("Doctor added successfully!");
-        } catch (Exception e) {
-            e.printStackTrace();
+        }
+        System.out.println("Doctor added.");
+    }
+
+    private static void viewPatients(Connection connection) throws SQLException {
+        try (PreparedStatement stmt = connection.prepareStatement(
+                "SELECT patient_id, name, age, gender FROM patients");
+             ResultSet rs = stmt.executeQuery()) {
+            while (rs.next()) {
+                System.out.println(rs.getInt("patient_id") + " | " + rs.getString("name")
+                        + " | " + rs.getInt("age") + " | " + rs.getString("gender"));
+            }
         }
     }
 
-    private static void viewDoctors(Connection connection) {
-        try {
-            String query = "SELECT * FROM doctors";
-            PreparedStatement stmt = connection.prepareStatement(query);
-            ResultSet rs = stmt.executeQuery();
-
+    private static void viewDoctors(Connection connection) throws SQLException {
+        try (PreparedStatement stmt = connection.prepareStatement(
+                "SELECT doctor_id, name, specialization FROM doctors");
+             ResultSet rs = stmt.executeQuery()) {
             while (rs.next()) {
-                System.out.println("ID: " + rs.getInt("doctor_id") + ", Name: " + rs.getString("name") +
-                                   ", Specialization: " + rs.getString("specialization"));
+                System.out.println(rs.getInt("doctor_id") + " | " + rs.getString("name")
+                        + " | " + rs.getString("specialization"));
             }
-        } catch (Exception e) {
-            e.printStackTrace();
         }
     }
 }
